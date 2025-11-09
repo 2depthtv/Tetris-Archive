@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Tetris 99 – Epic Game Over!</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<style>
+    :root{
+        --bg:#111;
+        --fg:#fff;
+        --block:#333;
+        --accent:#00ffff;
+    }
+    *{box-sizing:border-box;margin:0;padding:0;}
+    body{
+        background:var(--bg);
+        color:var(--fg);
+        font-family:Arial,Helvetica,sans-serif;
+        display:flex;
+        flex-direction:column;
+        align-items:center;
+        min-height:100vh;
+        overflow:hidden;
+        touch-action:none;
+    }
+    #game-container{
+        display:flex;
+        gap:20px;
+        padding:10px;
+        flex-wrap:wrap;
+        justify-content:center;
+    }
+    #canvas{
+        border:2px solid var(--fg);
+        background:#000;
+        image-rendering:-webkit-crisp-edges;
+        image-rendering:-moz-crisp-edges;
+        image-rendering:pixelated;
+        image-rendering:crisp-edges;
+    }
+    #side-panel{
+        display:flex;
+        flex-direction:column;
+        gap:15px;
+        min-width:140px;
+    }
+    #next-canvas,#hold-canvas{
+        width:120px;height:120px;
+        border:1px solid var(--fg);
+        background:#222;
+        image-rendering:pixelated;
+    }
+    h3{margin-bottom:5px;font-size:1rem;}
+    #score,#lines{font-size:1rem;line-height:1.4;}
+
+    /* ---------- GAME OVER SCREEN ---------- */
+    #game-over{
+        position:fixed;
+        inset:0;
+        background:linear-gradient(135deg,#111,#220 50%,#111);
+        display:none;
+        flex-direction:column;
+        align-items:center;
+        justify-content:center;
+        z-index:100;
+        backdrop-filter:blur(10px);
+    }
+    #game-over.show{display:flex;}
+    #final-score{
+        font-size:3rem;
+        font-weight:bold;
+        background:linear-gradient(45deg,var(--accent),#ff00ff,#ffff00);
+        -webkit-background-clip:text;
+        -webkit-text-fill-color:transparent;
+        background-clip:text;
+        text-shadow:0 0 20px var(--accent);
+        margin-bottom:20px;
+        animation:pulse 1s ease-in-out infinite;
+    }
+    @keyframes pulse{
+        0%,100%{transform:scale(1);filter:drop-shadow(0 0 10px var(--accent));}
+        50%{transform:scale(1.05);filter:drop-shadow(0 0 30px var(--accent));}
+    }
+    #restart-btn{
+        background:linear-gradient(135deg,#00ffff,#0066ff);
+        border:none;
+        border-radius:15px;
+        color:#000;
+        font-size:1.5rem;
+        font-weight:bold;
+        padding:15px 40px;
+        cursor:pointer;
+        box-shadow:0 10px 30px rgba(0,255,255,0.4);
+        transition:all 0.3s ease;
+        animation:bounce 2s infinite;
+    }
+    #restart-btn:hover{
+        transform:translateY(-5px);
+        box-shadow:0 15px 40px rgba(0,255,255,0.6);
+    }
+    @keyframes bounce{
+        0%,100%{transform:translateY(0);}
+        50%{transform:translateY(-10px);}
+    }
+
+    /* ---------- ON-SCREEN CONTROLS ---------- */
+    #mobile-controls{
+        display:grid;
+        grid-template-columns:repeat(5,50px);
+        grid-template-rows:repeat(2,50px);
+        gap:8px;
+        margin-top:15px;
+        justify-content:center;
+    }
+    .ctrl-btn{
+        background:#222;
+        border:2px solid var(--fg);
+        border-radius:8px;
+        color:var(--fg);
+        font-weight:bold;
+        font-size:1.2rem;
+        display:flex;
+        align-items:center;
+        justify-content:center;
+        user-select:none;
+        touch-action:manipulation;
+        position:relative;
+        overflow:hidden;
+    }
+    .ctrl-btn:active{
+        background:#444;
+        transform:translateY(2px);
+    }
+    .ctrl-btn::before{
+        content:"";
+        position:absolute;
+        inset:0;
+        background:linear-gradient(135deg,rgba(255,255,255,0.15),transparent);
+        pointer-events:none;
+    }
+    #btn-left::after{content:"←";}
+    #btn-right::after{content:"→";}
+    #btn-down::after{content:"↓";}
+    #btn-rotate::after{content:"↑";}
+    #btn-hard::after{content:"⏎";}
+    #btn-hold::after{content:"H";}
+
+    @media (min-width:720px){
+        #mobile-controls{display:none;}
+    }
+</style>
+</head>
+<body>
+
+<div id="game-container">
+    <canvas id="canvas" width="300" height="600"></canvas>
+
+    <div id="side-panel">
+        <div>
+            <h3>Next</h3>
+            <canvas id="next-canvas"></canvas>
+        </div>
+        <div>
+            <h3>Hold</h3>
+            <canvas id="hold-canvas"></canvas>
+        </div>
+        <div>
+            <div id="score">Score: 0</div>
+            <div id="lines">Lines: 0</div>
+        </div>
+    </div>
+</div>
+
+<div id="mobile-controls">
+    <div class="ctrl-btn" id="btn-left"></div>
+    <div class="ctrl-btn" id="btn-down"></div>
+    <div class="ctrl-btn" id="btn-right"></div>
+    <div class="ctrl-btn" id="btn-rotate"></div>
+    <div class="ctrl-btn" id="btn-hard" style="grid-column: 3;"></div>
+    <div class="ctrl-btn" id="btn-hold" style="grid-column: 5; grid-row: 1;"></div>
+</div>
+
+<!-- EPIC GAME OVER SCREEN -->
+<div id="game-over">
+    <div id="final-score">GAME OVER</div>
+    <div style="font-size:1.5rem;margin-bottom:30px;">Final Score: <span id="final-score-num">0</span></div>
+    <button id="restart-btn">▶️ PLAY AGAIN</button>
+</div>
+
+<script>
+/* ---------- CORE TETRIS ---------- */
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+ctx.imageSmoothingEnabled = false;
+const nextCanvas = document.getElementById('next-canvas');
+const nextCtx = nextCanvas.getContext('2d');
+nextCtx.imageSmoothingEnabled = false;
+const holdCanvas = document.getElementById('hold-canvas');
+const holdCtx = holdCanvas.getContext('2d');
+holdCtx.imageSmoothingEnabled = false;
+const scoreEl = document.getElementById('score');
+const linesEl = document.getElementById('lines');
+const gameOverEl = document.getElementById('game-over');
+const finalScoreEl = document.getElementById('final-score-num');
+const restartBtn = document.getElementById('restart-btn');
+
+const COLS = 10, ROWS = 20, BS = 30;
+const COLORS = ['#000','#00FFFF','#0000FF','#FFA500','#FFFF00','#00FF00','#FF00FF','#FF0000'];
+const SHAPES = [
+    [], // 0
+    [  // I
+        [0,0,0,0],
+        [1,1,1,1],
+        [0,0,0,0],
+        [0,0,0,0]
+    ],
+    [  // J
+        [0,0,0],
+        [2,2,2],
+        [0,0,2]
+    ],
+    [  // L
+        [0,0,0],
+        [3,3,3],
+        [3,0,0]
+    ],
+    [  // S
+        [0,0,0],
+        [4,4,0],
+        [0,4,4]
+    ],
+    [  // Z
+        [0,0,0],
+        [0,5,5],
+        [5,5,0]
+    ],
+    [  // T
+        [0,0,0],
+        [6,6,6],
+        [0,6,0]
+    ],
+    [  // O
+        [0,0],
+        [7,7],
+        [7,7],
+        [0,0]
+    ]
+];
+
+let board = Array(ROWS).fill().map(() => Array(COLS).fill(0));
+let piece = {type: getRnd(), x: 3, y: 0, shape: null};
+let next = getRnd();
+let hold = null;
+let canHold = true;
+let score = 0;
+let linesCleared = 0;
+let dropCounter = 0;
+let dropInterval = 800;
+let lastTime = 0;
+let gameOver = false;
+let level = 1;
+
+/* ---------- HELPERS ---------- */
+function getRnd() { return Math.floor(Math.random() * 7) + 1; }
+function shapeOf(t) { 
+    let s = SHAPES[t].map(r => [...r]);
+    return s;
+}
+function resetGame() {
+    board = Array(ROWS).fill().map(() => Array(COLS).fill(0));
+    piece = {type: getRnd(), x: 3, y: 0, shape: null};
+    next = getRnd();
+    hold = null;
+    canHold = true;
+    score = 0;
+    linesCleared = 0;
+    dropInterval = 800;
+    level = 1;
+    gameOver = false;
+    gameOverEl.classList.remove('show');
+    spawnNext();
+}
+
+/* ---------- RENDER ---------- */
+function drawBlock(ctx, x, y, c, ghost = false) {
+    ctx.save();
+    ctx.globalAlpha = ghost ? 0.3 : 1;
+    ctx.fillStyle = COLORS[c];
+    ctx.fillRect(x * BS, y * BS, BS, BS);
+    ctx.strokeStyle = '#555';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x * BS, y * BS, BS, BS);
+    ctx.restore();
+}
+
+function drawBoard() {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, COLS * BS, ROWS * BS);
+    for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+            if (board[r][c]) drawBlock(ctx, c, r, board[r][c]);
+        }
+    }
+}
+
+function drawPiece(p, dx = 0, dy = 0, ghost = false) {
+    for (let py = 0; py < p.shape.length; py++) {
+        for (let px = 0; px < p.shape[py].length; px++) {
+            let v = p.shape[py][px];
+            if (v) {
+                drawBlock(ctx, p.x + px + dx, p.y + py + dy, v, ghost);
+            }
+        }
+    }
+}
+
+function drawPreview(type, pctx, ox, oy) {
+    pctx.fillStyle = '#222';
+    pctx.fillRect(0, 0, 120, 120);
+    let s = shapeOf(type);
+    let ps = 24;
+    for (let py = 0; py < s.length; py++) {
+        for (let px = 0; px < s[py].length; px++) {
+            let v = s[py][px];
+            if (v) {
+                pctx.fillStyle = COLORS[v];
+                pctx.fillRect((px + ox) * ps, (py + oy) * ps, ps, ps);
+                pctx.strokeStyle = '#555';
+                pctx.strokeRect((px + ox) * ps, (py + oy) * ps, ps, ps);
+            }
+        }
+    }
+}
+
+/* ---------- LOGIC ---------- */
+function collides(p) {
+    for (let py = 0; py < p.shape.length; py++) {
+        for (let px = 0; px < p.shape[py].length; px++) {
+            let v = p.shape[py][px];
+            if (v) {
+                let nx = p.x + px;
+                let ny = p.y + py;
+                if (nx < 0 || nx >= COLS || ny >= ROWS || (ny >= 0 && board[ny][nx])) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+function merge() {
+    for (let py = 0; py < piece.shape.length; py++) {
+        for (let px = 0; px < piece.shape[py].length; px++) {
+            let v = piece.shape[py][px];
+            if (v && piece.y + py >= 0) {
+                board[piece.y + py][piece.x + px] = v;
+            }
+        }
+    }
+}
+
+function clearLines() {
+    let cleared = 0;
+    for (let r = ROWS - 1; r >= 0; ) {
+        if (board[r].every(v => v > 0)) {
+            board.splice(r, 1);
+            board.unshift(Array(COLS).fill(0));
+            cleared++;
+        } else {
+            r--;
+        }
+    }
+    if (cleared > 0) {
+        let pts = [0, 40, 100, 300, 1200][Math.min(cleared, 4)];
+        score += pts * level;
+        linesCleared += cleared;
+        level = Math.floor(linesCleared / 10) + 1;
+        dropInterval = Math.max(50, 800 - (level - 1) * 40);
+    }
+}
+
+function rotate() {
+    let oldShape = piece.shape.map(r => [...r]);
+    piece.shape = piece.shape[0].map((_, i) => 
+        piece.shape.map(row => row[i]).reverse()
+    );
+    if (collides(piece)) {
+        piece.shape = oldShape;
+    }
+}
+
+function move(dir) {
+    piece.x += dir;
+    if (collides(piece)) piece.x -= dir;
+}
+
+function softDrop() {
+    piece.y++;
+    if (collides(piece)) {
+        piece.y--;
+        lock();
+        return true;
+    }
+    return false;
+}
+
+function hardDrop() {
+    while (!collides({...piece, y: piece.y + 1})) piece.y++;
+    lock();
+}
+
+function lock() {
+    merge();
+    clearLines();
+    spawnNext();
+    canHold = true;
+    if (collides(piece)) {
+        gameOver = true;
+        finalScoreEl.textContent = score;
+        gameOverEl.classList.add('show');
+        // Shake effect on game over
+        canvas.style.animation = 'shake 0.5s ease-in-out';
+        setTimeout(() => canvas.style.animation = '', 500);
+    }
+}
+
+function spawnNext() {
+    piece.type = next;
+    piece.shape = shapeOf(next);
+    piece.x = 3;
+    piece.y = 0;
+    next = getRnd();
+}
+
+function holdPiece() {
+    if (!canHold) return;
+    canHold = false;
+    if (hold === null) {
+        hold = piece.type;
+        spawnNext();
+    } else {
+        let tmp = hold;
+        hold = piece.type;
+        piece.type = tmp;
+        piece.shape = shapeOf(tmp);
+        piece.x = 3;
+        piece.y = 0;
+    }
+}
+
+function getGhostY() {
+    let gy = piece.y;
+    while (!collides({...piece, y: gy + 1})) gy++;
+    return gy - piece.y;
+}
+
+/* ---------- UPDATE LOOP ---------- */
+function update(time = 0) {
+    if (gameOver) return;
+    const dt = time - lastTime;
+    lastTime = time;
+
+    dropCounter += dt;
+    if (dropCounter > dropInterval) {
+        softDrop();
+        dropCounter = 0;
+    }
+
+    drawBoard();
+    drawPiece(piece);
+    drawPiece(piece, 0, getGhostY(), true);
+    drawPreview(next, nextCtx, 2, 1);
+    if (hold !== null) drawPreview(hold, holdCtx, 2, 1);
+
+    scoreEl.textContent = `Score: ${score}`;
+    linesEl.textContent = `Lines: ${linesCleared} (Lv ${level})`;
+
+    requestAnimationFrame(update);
+}
+
+/* ---------- INPUT ---------- */
+document.addEventListener('keydown', e => {
+    if (gameOver) {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            resetGame();
+            update();
+        }
+        return;
+    }
+    switch(e.key) {
+        case 'ArrowLeft':  move(-1); break;
+        case 'ArrowRight': move(1); break;
+        case 'ArrowDown':  softDrop(); break;
+        case 'ArrowUp':    rotate(); break;
+        case ' ': e.preventDefault(); hardDrop(); break;
+        case 'Shift':      holdPiece(); break;
+    }
+});
+
+/* ----- MOBILE TOUCH ----- */
+const btns = {
+    left: document.getElementById('btn-left'),
+    right: document.getElementById('btn-right'),
+    down: document.getElementById('btn-down'),
+    rotate: document.getElementById('btn-rotate'),
+    hard: document.getElementById('btn-hard'),
+    hold: document.getElementById('btn-hold')
+};
+
+Object.entries(btns).forEach(([name, btn]) => {
+    const actions = {
+        left: () => move(-1),
+        right: () => move(1),
+        down: softDrop,
+        rotate: rotate,
+        hard: hardDrop,
+        hold: holdPiece
+    };
+    btn.addEventListener('touchstart', e => { 
+        e.preventDefault(); 
+        if (!gameOver) actions[name]();
+    });
+    btn.addEventListener('mousedown', e => { 
+        e.preventDefault(); 
+        if (!gameOver) actions[name]();
+    });
+});
+
+/* ---------- RESTART ---------- */
+restartBtn.addEventListener('click', resetGame);
+document.addEventListener('keydown', e => {
+    if (gameOver && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        resetGame();
+        update();
+    }
+});
+
+/* ---------- SHAKE ANIMATION ---------- */
+const shakeStyle = document.createElement('style');
+shakeStyle.textContent = `
+    @keyframes shake {
+        0%, 100% { transform: translateX(0); }
+        10%, 30%, 50%, 70%, 90% { transform: translateX(-5px); }
+        20%, 40%, 60%, 80% { transform: translateX(5px); }
+    }
+`;
+document.head.appendChild(shakeStyle);
+
+/* ---------- START GAME ---------- */
+spawnNext();
+update();
+</script>
+</body>
+</html>
